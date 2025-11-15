@@ -40,9 +40,7 @@ Start the server:
 python app.py
 ```
 
-The application will be available at:
-- Local: `http://localhost:5000`
-- Network: `http://0.0.0.0:5000`
+The application will be available at port 5000
 
 ## Usage
 

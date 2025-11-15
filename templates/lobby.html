@@ -1,0 +1,233 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Scrum Poker - Lobby</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.x.x/dist/cdn.min.js"></script>
+    <script src="https://cdn.socket.io/4.5.4/socket.io.min.js"></script>
+</head>
+<body class="bg-gradient-to-br from-purple-500 to-pink-500 min-h-screen">
+    <div class="container mx-auto px-4 py-8" x-data="lobbyApp()">
+        <!-- Header -->
+        <div class="text-center mb-8">
+            <h1 class="text-6xl font-bold text-white mb-2">🃏 Scrum Poker</h1>
+            <p class="text-white text-xl">Plan together, vote together</p>
+        </div>
+
+        <!-- User Setup Modal -->
+        <div x-show="!username" class="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50">
+            <div class="bg-white rounded-lg p-8 max-w-md w-full mx-4">
+                <h2 class="text-2xl font-bold mb-4 text-gray-800">Welcome! 👋</h2>
+                <p class="text-gray-600 mb-6">Choose your name and avatar to get started</p>
+                
+                <div class="mb-6">
+                    <label class="block text-gray-700 font-semibold mb-2">Your Name</label>
+                    <input 
+                        type="text" 
+                        x-model="tempUsername"
+                        @keyup.enter="setUsername()"
+                        class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-purple-500"
+                        placeholder="Enter your name"
+                        maxlength="20"
+                    >
+                </div>
+
+                <div class="mb-6">
+                    <label class="block text-gray-700 font-semibold mb-2">Pick an Avatar</label>
+                    <div class="grid grid-cols-5 gap-2">
+                        <template x-for="(avatar, index) in avatars" :key="index">
+                            <button 
+                                @click="tempAvatar = avatar"
+                                :class="tempAvatar === avatar ? 'ring-4 ring-purple-500 scale-110' : 'hover:scale-105'"
+                                class="text-4xl p-2 rounded-lg bg-gray-100 transition-all transform"
+                                x-text="avatar"
+                            ></button>
+                        </template>
+                    </div>
+                </div>
+
+                <button 
+                    @click="setUsername()"
+                    :disabled="!tempUsername || !tempAvatar"
+                    class="w-full bg-purple-600 text-white py-3 rounded-lg font-semibold hover:bg-purple-700 disabled:bg-gray-300 disabled:cursor-not-allowed transition"
+                >
+                    Continue
+                </button>
+            </div>
+        </div>
+
+        <!-- Main Lobby Content -->
+        <div x-show="username" class="max-w-4xl mx-auto">
+            <!-- User Info -->
+            <div class="bg-white rounded-lg shadow-lg p-4 mb-6 flex items-center justify-between">
+                <div class="flex items-center space-x-3">
+                    <span class="text-4xl" x-text="avatar"></span>
+                    <span class="text-xl font-semibold text-gray-800" x-text="username"></span>
+                </div>
+                <button 
+                    @click="changeUser()"
+                    class="text-sm text-gray-600 hover:text-gray-800 underline"
+                >
+                    Change
+                </button>
+            </div>
+
+            <!-- Create New Room -->
+            <div class="bg-white rounded-lg shadow-lg p-6 mb-6">
+                <h2 class="text-2xl font-bold mb-4 text-gray-800">Create New Room</h2>
+                <div class="flex space-x-2">
+                    <input 
+                        type="text" 
+                        x-model="newRoomName"
+                        @keyup.enter="createRoom()"
+                        class="flex-1 px-4 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-purple-500"
+                        placeholder="Room name (optional)"
+                    >
+                    <button 
+                        @click="createRoom()"
+                        class="bg-purple-600 text-white px-6 py-2 rounded-lg font-semibold hover:bg-purple-700 transition"
+                    >
+                        Create Room
+                    </button>
+                </div>
+            </div>
+
+            <!-- Available Rooms -->
+            <div class="bg-white rounded-lg shadow-lg p-6">
+                <h2 class="text-2xl font-bold mb-4 text-gray-800">Available Rooms</h2>
+                
+                <div x-show="rooms.length === 0" class="text-center text-gray-500 py-8">
+                    No rooms available. Create one to get started!
+                </div>
+
+                <div class="space-y-3">
+                    <template x-for="room in rooms" :key="room.id">
+                        <div class="border border-gray-200 rounded-lg p-4 hover:border-purple-500 transition flex items-center justify-between">
+                            <div>
+                                <h3 class="font-semibold text-lg text-gray-800" x-text="room.name"></h3>
+                                <p class="text-sm text-gray-600">
+                                    <span x-text="room.user_count"></span> user(s) • 
+                                    Created <span x-text="formatDate(room.created_at)"></span>
+                                </p>
+                            </div>
+                            <div class="flex space-x-2">
+                                <button 
+                                    @click="joinRoom(room.id)"
+                                    class="bg-green-600 text-white px-6 py-2 rounded-lg font-semibold hover:bg-green-700 transition"
+                                >
+                                    Join
+                                </button>
+                                <button 
+                                    @click="deleteRoom(room.id)"
+                                    :disabled="room.user_count > 0"
+                                    :class="room.user_count > 0 ? 'bg-gray-300 cursor-not-allowed' : 'bg-red-600 hover:bg-red-700'"
+                                    class="text-white px-4 py-2 rounded-lg font-semibold transition"
+                                    :title="room.user_count > 0 ? 'Cannot delete room with users' : 'Delete room'"
+                                >
+                                    🗑️
+                                </button>
+                            </div>
+                        </div>
+                    </template>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        function lobbyApp() {
+            return {
+                socket: null,
+                username: localStorage.getItem('scrumUsername') || '',
+                avatar: localStorage.getItem('scrumAvatar') || '',
+                tempUsername: '',
+                tempAvatar: '',
+                avatars: {{ avatars | tojson }},
+                rooms: [],
+                newRoomName: '',
+
+                init() {
+                    this.socket = io();
+                    
+                    this.socket.on('connect', () => {
+                        console.log('Connected to server');
+                        this.socket.emit('join_lobby');
+                    });
+
+                    this.socket.on('room_list', (data) => {
+                        this.rooms = data.rooms;
+                    });
+
+                    this.socket.on('room_created', (data) => {
+                        this.joinRoom(data.room_id);
+                    });
+
+                    this.socket.on('room_deleted', (data) => {
+                        this.socket.emit('join_lobby');
+                    });
+
+                    this.socket.on('room_delete_error', (data) => {
+                        alert(data.message);
+                    });
+
+                    // Set initial temp values if user exists
+                    if (!this.username) {
+                        this.tempUsername = '';
+                        this.tempAvatar = this.avatars[0];
+                    }
+                },
+
+                setUsername() {
+                    if (this.tempUsername && this.tempAvatar) {
+                        this.username = this.tempUsername;
+                        this.avatar = this.tempAvatar;
+                        localStorage.setItem('scrumUsername', this.username);
+                        localStorage.setItem('scrumAvatar', this.avatar);
+                    }
+                },
+
+                changeUser() {
+                    this.tempUsername = this.username;
+                    this.tempAvatar = this.avatar;
+                    this.username = '';
+                    this.avatar = '';
+                    localStorage.removeItem('scrumUsername');
+                    localStorage.removeItem('scrumAvatar');
+                },
+
+                createRoom() {
+                    this.socket.emit('create_room', {
+                        name: this.newRoomName || `${this.username}'s Room`
+                    });
+                    this.newRoomName = '';
+                },
+
+                joinRoom(roomId) {
+                    window.location.href = `/room/${roomId}`;
+                },
+
+                deleteRoom(roomId) {
+                    if (confirm('Are you sure you want to delete this room?')) {
+                        this.socket.emit('delete_room', {
+                            room_id: roomId
+                        });
+                    }
+                },
+
+                formatDate(dateStr) {
+                    const date = new Date(dateStr);
+                    const now = new Date();
+                    const diff = Math.floor((now - date) / 1000);
+                    
+                    if (diff < 60) return 'just now';
+                    if (diff < 3600) return `${Math.floor(diff / 60)} min ago`;
+                    if (diff < 86400) return `${Math.floor(diff / 3600)} hours ago`;
+                    return date.toLocaleDateString();
+                }
+            }
+        }
+    </script>
+</body>
+</html>

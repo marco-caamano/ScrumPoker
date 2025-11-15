@@ -1,0 +1,412 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Scrum Poker - Room</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.x.x/dist/cdn.min.js"></script>
+    <script src="https://cdn.socket.io/4.5.4/socket.io.min.js"></script>
+</head>
+<body class="bg-gradient-to-br from-blue-500 to-purple-600 min-h-screen">
+    <div class="container mx-auto px-4 py-8" x-data="roomApp()">
+        <!-- User Setup Modal -->
+        <div x-show="!joined" class="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50">
+            <div class="bg-white rounded-lg p-8 max-w-md w-full mx-4">
+                <h2 class="text-2xl font-bold mb-4 text-gray-800">Join Room 🚪</h2>
+                <p class="text-gray-600 mb-6">Choose your name and avatar</p>
+                
+                <div class="mb-6">
+                    <label class="block text-gray-700 font-semibold mb-2">Your Name</label>
+                    <input 
+                        type="text" 
+                        x-model="tempUsername"
+                        @keyup.enter="joinRoom()"
+                        class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
+                        placeholder="Enter your name"
+                        maxlength="20"
+                    >
+                </div>
+
+                <div class="mb-6">
+                    <label class="block text-gray-700 font-semibold mb-2">Pick an Avatar</label>
+                    <div class="grid grid-cols-5 gap-2">
+                        <template x-for="(avatar, index) in avatars" :key="index">
+                            <button 
+                                @click="tempAvatar = avatar"
+                                :class="tempAvatar === avatar ? 'ring-4 ring-blue-500 scale-110' : 'hover:scale-105'"
+                                class="text-4xl p-2 rounded-lg bg-gray-100 transition-all transform"
+                                x-text="avatar"
+                            ></button>
+                        </template>
+                    </div>
+                </div>
+
+                <button 
+                    @click="joinRoom()"
+                    :disabled="!tempUsername || !tempAvatar"
+                    class="w-full bg-blue-600 text-white py-3 rounded-lg font-semibold hover:bg-blue-700 disabled:bg-gray-300 disabled:cursor-not-allowed transition"
+                >
+                    Join Room
+                </button>
+            </div>
+        </div>
+
+        <!-- Main Room Content -->
+        <div x-show="joined">
+            <!-- Header -->
+            <div class="mb-6 flex items-center justify-between">
+                <div>
+                    <h1 class="text-4xl font-bold text-white mb-2">🃏 Scrum Poker</h1>
+                    <p class="text-white text-lg">Room: {{ room_name }}</p>
+                </div>
+                <div class="flex space-x-2">
+                    <button 
+                        @click="showQR = !showQR"
+                        class="bg-white text-blue-600 px-4 py-2 rounded-lg font-semibold hover:bg-gray-100 transition"
+                    >
+                        📱 Share Room
+                    </button>
+                    <a 
+                        href="/"
+                        class="bg-red-600 text-white px-4 py-2 rounded-lg font-semibold hover:bg-red-700 transition"
+                    >
+                        Leave Room
+                    </a>
+                </div>
+            </div>
+
+            <!-- QR Code Modal -->
+            <div x-show="showQR" @click.away="showQR = false" class="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-40">
+                <div class="bg-white rounded-lg p-8 max-w-md w-full mx-4 relative">
+                    <button 
+                        @click="showQR = false"
+                        class="absolute top-4 right-4 text-gray-400 hover:text-gray-600 text-2xl font-bold"
+                    >
+                        ✕
+                    </button>
+                    <h2 class="text-2xl font-bold mb-4 text-gray-800 text-center">Share This Room</h2>
+                    <div class="mb-4">
+                        <img src="data:image/png;base64,{{ qr_code }}" alt="QR Code" class="mx-auto">
+                    </div>
+                    <div class="bg-gray-100 p-3 rounded-lg mb-4">
+                        <p class="text-sm text-gray-600 text-center break-all">{{ room_url }}</p>
+                    </div>
+                    <button 
+                        @click="copyRoomUrl()"
+                        class="w-full bg-blue-600 text-white py-2 rounded-lg font-semibold hover:bg-blue-700 transition mb-2"
+                    >
+                        <span x-text="copied ? '✓ Copied!' : '📋 Copy Link'"></span>
+                    </button>
+                    <button 
+                        @click="showQR = false"
+                        class="w-full bg-gray-200 text-gray-700 py-2 rounded-lg font-semibold hover:bg-gray-300 transition"
+                    >
+                        Close
+                    </button>
+                </div>
+            </div>
+
+            <!-- Control Buttons -->
+            <div class="bg-white rounded-lg shadow-lg p-6 mb-6">
+                <div class="flex space-x-4">
+                    <button 
+                        @click="toggleObserver()"
+                        :class="isObserver ? 'bg-gray-600 hover:bg-gray-700' : 'bg-blue-600 hover:bg-blue-700'"
+                        class="px-6 py-3 rounded-lg font-semibold text-white transition text-lg"
+                    >
+                        <span x-text="isObserver ? '👁️ Observer Mode' : '🎮 Player Mode'"></span>
+                    </button>
+                    <button 
+                        @click="revealVotes()"
+                        :disabled="revealed || Object.keys(votes).length === 0"
+                        class="flex-1 bg-green-600 text-white py-3 rounded-lg font-semibold hover:bg-green-700 disabled:bg-gray-300 disabled:cursor-not-allowed transition text-lg"
+                    >
+                        👁️ Show All Cards
+                    </button>
+                    <button 
+                        @click="restartVote()"
+                        class="flex-1 bg-orange-600 text-white py-3 rounded-lg font-semibold hover:bg-orange-700 transition text-lg"
+                    >
+                        🔄 New Vote
+                    </button>
+                </div>
+                <div x-show="allVoted && !revealed" class="mt-4 text-center text-green-600 font-semibold">
+                    ✅ Everyone has voted! Click "Show All Cards" to reveal.
+                </div>
+            </div>
+
+            <!-- Users and Cards -->
+            <div class="bg-white rounded-lg shadow-lg p-6 mb-6">
+                <h2 class="text-2xl font-bold mb-4 text-gray-800">Players</h2>
+                <div class="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4">
+                    <template x-for="user in users" :key="user.id">
+                        <div class="text-center">
+                            <div :class="user.isObserver ? 'bg-gradient-to-br from-gray-400 to-gray-500' : 'bg-gradient-to-br from-blue-400 to-purple-500'" class="rounded-lg p-6 mb-2 shadow-lg transform hover:scale-105 transition">
+                                <div class="text-5xl mb-2" x-text="user.avatar"></div>
+                                <div class="text-white font-semibold mb-2">
+                                    <span x-text="user.username"></span>
+                                    <span x-show="user.isObserver" class="block text-xs">👁️ Observer</span>
+                                </div>
+                                <!-- Card Status -->
+                                <div x-show="!user.isObserver" class="bg-white rounded-lg p-4 min-h-[80px] flex items-center justify-center">
+                                    <template x-if="revealed && votes[user.id]">
+                                        <div class="text-4xl font-bold text-purple-600" x-text="votes[user.id].value"></div>
+                                    </template>
+                                    <template x-if="!revealed && votes[user.id]">
+                                        <div class="text-4xl">✅</div>
+                                    </template>
+                                    <template x-if="!votes[user.id]">
+                                        <div class="text-4xl">⏳</div>
+                                    </template>
+                                </div>
+                                <div x-show="user.isObserver" class="bg-white rounded-lg p-4 min-h-[80px] flex items-center justify-center">
+                                    <div class="text-2xl text-gray-400">👁️</div>
+                                </div>
+                            </div>
+                        </div>
+                    </template>
+                </div>
+                <div x-show="users.length === 0" class="text-center text-gray-500 py-8">
+                    Waiting for players to join...
+                </div>
+            </div>
+
+            <!-- Voting Results (when revealed) -->
+            <div x-show="revealed && Object.keys(votes).length > 0" class="bg-white rounded-lg shadow-lg p-6 mb-6">
+                <h2 class="text-2xl font-bold mb-4 text-gray-800">Results 📊</h2>
+                <div class="grid grid-cols-2 md:grid-cols-5 gap-4">
+                    <template x-for="(count, value) in voteSummary" :key="value">
+                        <div class="bg-gradient-to-br from-green-400 to-blue-500 rounded-lg p-4 text-center">
+                            <div class="text-3xl font-bold text-white" x-text="value"></div>
+                            <div class="text-white text-sm" x-text="count + ' vote' + (count > 1 ? 's' : '')"></div>
+                        </div>
+                    </template>
+                </div>
+                <div class="mt-4 text-center">
+                    <span class="text-gray-600">Average: </span>
+                    <span class="text-2xl font-bold text-purple-600" x-text="average"></span>
+                </div>
+            </div>
+
+            <!-- Your Vote -->
+            <div x-show="!isObserver" class="bg-white rounded-lg shadow-lg p-6">
+                <h2 class="text-2xl font-bold mb-4 text-gray-800">Your Vote</h2>
+                <div class="flex items-center mb-4">
+                    <span class="text-4xl mr-3" x-text="myAvatar"></span>
+                    <span class="text-xl font-semibold" x-text="myUsername"></span>
+                </div>
+                <div class="grid grid-cols-5 md:grid-cols-10 gap-3">
+                    <template x-for="value in fibonacci" :key="value">
+                        <button 
+                            @click="castVote(value)"
+                            :class="myVote === value ? 'ring-4 ring-blue-500 bg-gradient-to-br from-blue-500 to-purple-600 text-white scale-110' : 'bg-gradient-to-br from-gray-100 to-gray-200 text-gray-800 hover:scale-105'"
+                            :disabled="revealed"
+                            class="aspect-square rounded-lg text-2xl font-bold shadow-lg transform transition disabled:opacity-50 disabled:cursor-not-allowed"
+                            x-text="value"
+                        ></button>
+                    </template>
+                </div>
+                <p class="text-sm text-gray-600 mt-4">
+                    <span x-show="!revealed">Select a card to cast your vote. You can change it anytime before reveal.</span>
+                    <span x-show="revealed">Voting is closed. Start a new vote to continue.</span>
+                </p>
+            </div>
+
+            <!-- Observer Info -->
+            <div x-show="isObserver" class="bg-white rounded-lg shadow-lg p-6">
+                <div class="text-center">
+                    <div class="text-6xl mb-4">👁️</div>
+                    <h2 class="text-2xl font-bold mb-2 text-gray-800">Observer Mode</h2>
+                    <div class="flex items-center justify-center mb-4">
+                        <span class="text-4xl mr-3" x-text="myAvatar"></span>
+                        <span class="text-xl font-semibold" x-text="myUsername"></span>
+                    </div>
+                    <p class="text-gray-600">
+                        You're watching this session. You can control voting but won't participate in the vote.
+                    </p>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        function roomApp() {
+            return {
+                socket: null,
+                roomId: '{{ room_id }}',
+                joined: false,
+                myUsername: localStorage.getItem('scrumUsername') || '',
+                myAvatar: localStorage.getItem('scrumAvatar') || '',
+                tempUsername: '',
+                tempAvatar: '',
+                isObserver: false,
+                avatars: {{ avatars | tojson }},
+                fibonacci: {{ fibonacci | tojson }},
+                users: [],
+                votes: {},
+                revealed: false,
+                myVote: null,
+                showQR: false,
+                copied: false,
+                roomUrl: '{{ room_url }}',
+
+                init() {
+                    this.socket = io();
+                    
+                    // Set initial temp values
+                    this.tempUsername = this.myUsername;
+                    this.tempAvatar = this.myAvatar || this.avatars[0];
+
+                    // Auto-join if user info exists
+                    if (this.myUsername && this.myAvatar) {
+                        this.joinRoom();
+                    }
+
+                    this.socket.on('connect', () => {
+                        console.log('Connected to server');
+                    });
+
+                    this.socket.on('room_state', (data) => {
+                        this.users = data.users;
+                        this.votes = data.votes;
+                        this.revealed = data.revealed;
+                        this.updateMyVote();
+                    });
+
+                    this.socket.on('user_joined', (data) => {
+                        this.users = data.users;
+                    });
+
+                    this.socket.on('user_left', (data) => {
+                        this.users = data.users;
+                    });
+
+                    this.socket.on('vote_updated', (data) => {
+                        // Update vote status without revealing values
+                        Object.keys(data.votes).forEach(userId => {
+                            if (!this.votes[userId]) {
+                                this.votes[userId] = { user_id: userId, has_voted: true };
+                            }
+                        });
+                        this.updateMyVote();
+                    });
+
+                    this.socket.on('votes_revealed', (data) => {
+                        this.votes = data.votes;
+                        this.revealed = data.revealed;
+                        this.updateMyVote();
+                    });
+
+                    this.socket.on('vote_restarted', (data) => {
+                        this.votes = {};
+                        this.revealed = false;
+                        this.myVote = null;
+                    });
+
+                    this.socket.on('user_updated', (data) => {
+                        this.users = data.users;
+                        this.votes = data.votes;
+                    });
+                },
+
+                joinRoom() {
+                    if (this.tempUsername && this.tempAvatar) {
+                        this.myUsername = this.tempUsername;
+                        this.myAvatar = this.tempAvatar;
+                        localStorage.setItem('scrumUsername', this.myUsername);
+                        localStorage.setItem('scrumAvatar', this.myAvatar);
+                        
+                        this.socket.emit('join_room_session', {
+                            room_id: this.roomId,
+                            username: this.myUsername,
+                            avatar: this.myAvatar,
+                            isObserver: this.isObserver
+                        });
+                        
+                        this.joined = true;
+                    }
+                },
+
+                castVote(value) {
+                    if (!this.revealed) {
+                        this.myVote = value;
+                        this.socket.emit('cast_vote', {
+                            room_id: this.roomId,
+                            value: value
+                        });
+                    }
+                },
+
+                revealVotes() {
+                    this.socket.emit('reveal_votes', {
+                        room_id: this.roomId
+                    });
+                },
+
+                restartVote() {
+                    this.socket.emit('restart_vote', {
+                        room_id: this.roomId
+                    });
+                },
+
+                updateMyVote() {
+                    const mySocketId = this.socket.id;
+                    if (this.votes[mySocketId] && this.votes[mySocketId].value) {
+                        this.myVote = this.votes[mySocketId].value;
+                    }
+                },
+
+                copyRoomUrl() {
+                    navigator.clipboard.writeText(this.roomUrl);
+                    this.copied = true;
+                    setTimeout(() => {
+                        this.copied = false;
+                    }, 2000);
+                },
+
+                toggleObserver() {
+                    this.isObserver = !this.isObserver;
+                    
+                    // Update on server
+                    this.socket.emit('toggle_observer', {
+                        room_id: this.roomId,
+                        isObserver: this.isObserver
+                    });
+                    
+                    // Clear vote if switching to observer
+                    if (this.isObserver) {
+                        this.myVote = null;
+                    }
+                },
+
+                get allVoted() {
+                    const votingUsers = this.users.filter(u => !u.isObserver);
+                    return votingUsers.length > 0 && Object.keys(this.votes).length === votingUsers.length;
+                },
+
+                get voteSummary() {
+                    const summary = {};
+                    Object.values(this.votes).forEach(vote => {
+                        if (vote.value) {
+                            summary[vote.value] = (summary[vote.value] || 0) + 1;
+                        }
+                    });
+                    return summary;
+                },
+
+                get average() {
+                    const numericVotes = Object.values(this.votes)
+                        .map(v => parseFloat(v.value))
+                        .filter(v => !isNaN(v));
+                    
+                    if (numericVotes.length === 0) return 'N/A';
+                    
+                    const sum = numericVotes.reduce((a, b) => a + b, 0);
+                    return (sum / numericVotes.length).toFixed(1);
+                }
+            }
+        }
+    </script>
+</body>
+</html>
